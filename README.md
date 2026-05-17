@@ -154,10 +154,13 @@ disambiguator at inference time.
 ### Audio source
 
 [xeno-canto](https://xeno-canto.org) — a community-driven archive with over
-700,000 bird recordings. The app queries the public API
-(`https://xeno-canto.org/api/2/recordings?query=<species>`), sorts results by
-their A–E quality grade, and plays the highest-rated recording. Recordings
-are cached under `~/.cache/birdclassifier/audio/`.
+700,000 bird recordings. The app queries the v3 API
+(`https://xeno-canto.org/api/3/recordings?query=<species>&key=<api_key>`),
+sorts results by their A–E quality grade, and plays the highest-rated
+recording. Recordings are cached under `~/.cache/birdclassifier/audio/`.
+
+> **API key required.** Since 2024 the xeno-canto v3 API requires a free
+> personal key — see [Setup → API key](#api-key-xeno-canto) below.
 
 > **Attribution**: xeno-canto recordings are Creative Commons licensed.
 > The recording ID and quality grade are visible in the status bar
@@ -199,6 +202,24 @@ pip install pillow pygame
 
 Place a trained checkpoint (e.g. `cub_classifier.pth`) at the repo root, or
 keep it anywhere and select it via the GUI's file dialog.
+
+### API key (xeno-canto)
+
+Audio playback requires a free xeno-canto API key. The GUI works without
+one (classification still functions), but every Play button will pop a
+dialog telling you to set it.
+
+1. Create a free account at <https://xeno-canto.org/account>.
+2. On the same page, copy your API key.
+3. Export it before launching the GUI:
+
+   ```bash
+   export XENO_CANTO_API_KEY=<your key>
+   python interface.py
+   ```
+
+   To persist it across sessions, add the `export` line to your shell rc
+   file (`~/.bashrc`, `~/.zshrc`, etc.).
 
 ## Usage
 

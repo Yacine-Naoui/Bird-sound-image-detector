@@ -1,15 +1,22 @@
-"""Fetch and play bird recordings from xeno-canto.
+"""Fetch and play bird recordings from xeno-canto (API v3).
 
 Public API is intentionally small:
     search_recordings(name)  -> list[Recording]
     download(recording)      -> Path
     Player.play(path)        -> None
     Player.stop()            -> None
+
+The xeno-canto v3 API requires a free personal API key. Set it via:
+
+    export XENO_CANTO_API_KEY=<your key from https://xeno-canto.org/account>
+
+A `MissingAPIKeyError` is raised on the first network call if it is unset.
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -19,9 +26,26 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "birdclassifier" / "audio"
-XENO_CANTO_API = "https://xeno-canto.org/api/2/recordings"
-USER_AGENT = "birdclassifier/1.0 (+https://github.com/)"
+XENO_CANTO_API = "https://xeno-canto.org/api/3/recordings"
+API_KEY_ENV = "XENO_CANTO_API_KEY"
+USER_AGENT = "birdclassifier/1.0 (+https://github.com/Yacine-Naoui/Bird-sound-image-detector)"
 QUALITY_ORDER = {"A": 0, "B": 1, "C": 2, "D": 3, "E": 4}
+
+
+class MissingAPIKeyError(RuntimeError):
+    """Raised when XENO_CANTO_API_KEY is not set."""
+
+
+def _get_api_key() -> str:
+    key = os.environ.get(API_KEY_ENV, "").strip()
+    if not key:
+        raise MissingAPIKeyError(
+            f"xeno-canto v3 requires an API key.\n"
+            f"  1. Create a free account: https://xeno-canto.org/account\n"
+            f"  2. Copy your API key from that page\n"
+            f"  3. export {API_KEY_ENV}=<your key>  (then restart the app)"
+        )
+    return key
 
 
 @dataclass
@@ -48,13 +72,21 @@ def _request_json(url: str, timeout: float) -> dict:
 
 
 def search_recordings(species_name: str, *, timeout: float = 10.0, limit: int = 20) -> list[Recording]:
-    """Query xeno-canto for recordings of a species (common name or scientific)."""
+    """Query xeno-canto for recordings of a species (common name or scientific).
+
+    Raises MissingAPIKeyError if XENO_CANTO_API_KEY is unset.
+    """
     query = _clean_name(species_name)
     if not query:
         return []
-    url = f"{XENO_CANTO_API}?query={urllib.parse.quote(query)}"
+    params = {"query": query, "key": _get_api_key(), "per_page": "50"}
+    url = f"{XENO_CANTO_API}?{urllib.parse.urlencode(params)}"
     log.info("xeno-canto query: %s", query)
     data = _request_json(url, timeout)
+
+    if isinstance(data.get("error"), (str, dict)):
+        err = data.get("message") or data.get("error")
+        raise RuntimeError(f"xeno-canto API error: {err}")
 
     out: list[Recording] = []
     for r in data.get("recordings", []):
