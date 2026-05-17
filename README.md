@@ -87,13 +87,40 @@ correct bird is almost always one button away (top-5 accuracy is 96.25%).
 
 ### Model architecture
 
+<p align="center">
+  <img src="docs/architecture.png" alt="Network architecture" width="55%">
+</p>
+
+The network is an **EfficientNet-V2-S** backbone (Tan & Le, ICML 2021)
+pretrained on ImageNet-1k, with the 1000-class classifier head replaced by a
+small CUB-specific head.
+
+**Per-stage breakdown** (channels and resolutions for a 224×224 input):
+
+| # | Stage | Operator | Stride | Channels | Repeats |
+|---|---|---|---|---|---|
+| 0 | Stem | Conv 3×3 + BN + SiLU | 2 | 24 | 1 |
+| 1 | Block 1 | Fused-MBConv (expand 1) | 1 | 24 | 2 |
+| 2 | Block 2 | Fused-MBConv (expand 4) | 2 | 48 | 4 |
+| 3 | Block 3 | Fused-MBConv (expand 4) | 2 | 64 | 4 |
+| 4 | Block 4 | MBConv + SE (expand 4) | 2 | 128 | 6 |
+| 5 | Block 5 | MBConv + SE (expand 6) | 1 | 160 | 9 |
+| 6 | Block 6 | MBConv + SE (expand 6) | 2 | 256 | 15 |
+| 7 | Head conv | Conv 1×1 + BN + SiLU | 1 | 1280 | 1 |
+| 8 | Pooling | Global Average Pool | — | 1280 | — |
+| 9 | **Classifier head** | **Dropout(0.3) → Linear(1280 → 200)** | — | 200 | — |
+
+The early stages (1–3) use **Fused-MBConv** blocks — a single 3×3 conv
+replaces the usual depthwise-separable pair, which is faster on early
+high-resolution feature maps. Later stages (4–6) use standard **MBConv**
+blocks with squeeze-and-excitation (SE) for channel attention.
+
+**Training recipe:**
+
 | Property | Value |
 |---|---|
-| Backbone | **EfficientNet-V2-S** (Tan & Le, 2021) |
-| Pretraining | ImageNet-1k via `torchvision` |
-| Parameters | ≈21 M (≈20 M backbone, ≈250 k classification head) |
+| Parameters | ≈21 M total (≈20 M backbone, ≈250 k head) |
 | Input | 224×224 RGB, ImageNet normalization |
-| Head | `Dropout(0.3) → Linear(in_features → 200)` |
 | Loss | Cross-entropy with label smoothing 0.1 |
 | Optimizer | AdamW, weight decay `1e-4` |
 | Learning rates | Backbone `1e-4`, head `1e-3` (discriminative) |
@@ -147,12 +174,10 @@ Trained for 30 epochs on a single Kaggle T4 GPU.
 | Macro F1 | 0.8452 |
 | Weighted F1 | 0.8443 |
 
-<p align="center">
-  <img src="docs/screenshots/training_curves.png" alt="Training curves" width="80%">
-</p>
-
-The loss and accuracy curves, confusion matrix, and per-class F1 are saved
-to `/kaggle/working/results/evaluation_results.png` when the notebook runs.
+The loss / accuracy curves, confusion matrix, and per-class F1 are saved to
+`/kaggle/working/results/evaluation_results.png` when the notebook finishes.
+Download that PNG from the Kaggle Output tab if you want the diagnostic
+plots locally.
 
 ## Installation
 
@@ -255,7 +280,6 @@ To populate the images referenced above, run the GUI and capture three PNGs:
 | `docs/screenshots/main.png` | Fresh launch — before loading anything. |
 | `docs/screenshots/classified.png` | After loading the model + an image and clicking **Classify**, so all 5 predictions are visible. |
 | `docs/screenshots/playing.png` | The same view but with a `■ Stop` button visible (i.e. while a call is playing). |
-| `docs/screenshots/training_curves.png` | *(optional)* Download `evaluation_results.png` from the Kaggle Output tab and rename it. |
 
 Drop all four files into [`docs/screenshots/`](docs/screenshots/) and the
 README renders correctly with no other changes.
