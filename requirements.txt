@@ -1,0 +1,7 @@
+# Runtime dependencies for the inference GUI.
+# Training dependencies are pinned inline in train_cub.ipynb (Kaggle environment).
+
+torch>=2.0
+torchvision>=0.15
+pillow>=9.0
+pygame>=2.0

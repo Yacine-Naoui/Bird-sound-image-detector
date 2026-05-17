@@ -159,9 +159,17 @@ to `/kaggle/working/results/evaluation_results.png` when the notebook runs.
 Requires Python 3.10+.
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Yacine-Naoui/Bird-sound-image-detector.git
 cd Bird-sound-image-detector
-pip install torch torchvision pillow pygame
+pip install -r requirements.txt
+```
+
+CPU-only install (≈10× smaller download — fine for the GUI since inference
+runs in milliseconds on a single image):
+
+```bash
+pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+pip install pillow pygame
 ```
 
 Place a trained checkpoint (e.g. `cub_classifier.pth`) at the repo root, or
