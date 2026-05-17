@@ -5,3 +5,4 @@ torch>=2.0
 torchvision>=0.15
 pillow>=9.0
 pygame>=2.0
+customtkinter>=5.2

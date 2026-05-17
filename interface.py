@@ -1,20 +1,20 @@
-"""Tkinter GUI for the CUB bird classifier.
+"""Modern Tkinter GUI for the CUB bird classifier (CustomTkinter UI).
 
-Loads the model architecture and class names directly from the checkpoint
-(saved by `model.py`), so it works correctly for all 200 classes and any
-supported backbone.
+Loads the model architecture and class names directly from the checkpoint,
+classifies an uploaded bird image, and plays the call of any top-5
+prediction via xeno-canto.
 """
 from __future__ import annotations
 
 import os
-import tkinter as tk
 from threading import Thread
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 from typing import Optional
 
+import customtkinter as ctk
 import torch
 import torch.nn.functional as F
-from PIL import Image, ImageTk
+from PIL import Image
 
 from birdclassifier import audio
 from birdclassifier.checkpoint import load_checkpoint
@@ -27,155 +27,235 @@ def pretty_class(name: str) -> str:
     return base.replace("_", " ").strip()
 
 
+# ---------------------------------------------------------------------------
+# Theme palette — colors are tuples (light, dark) so CustomTkinter handles
+# the mode switch automatically.
+# ---------------------------------------------------------------------------
+ACCENT = ("#0EA5E9", "#38BDF8")          # sky-500 / sky-400
+ACCENT_HOVER = ("#0284C7", "#0EA5E9")    # sky-600 / sky-500
+SUCCESS = ("#10B981", "#34D399")         # emerald-500 / emerald-400
+SUCCESS_BG = ("#ECFDF5", "#064E3B")      # very light / very dark green
+DANGER = ("#EF4444", "#F87171")          # red-500 / red-400
+DANGER_HOVER = ("#DC2626", "#EF4444")    # red-600 / red-500
+SUBTLE_TEXT = ("#64748B", "#94A3B8")     # slate-500 / slate-400
+CARD_BORDER = ("#E2E8F0", "#334155")     # slate-200 / slate-700
+BAR_BG = ("#E2E8F0", "#1E293B")          # slate-200 / slate-800
+
+CANVAS_W, CANVAS_H = 440, 320
+
+
 class BirdClassifierGUI:
-    PALETTE = {
-        "bg": "#f0f2f5",
-        "card": "#ffffff",
-        "primary": "#2980b9",
-        "primary_hover": "#3498db",
-        "danger": "#c0392b",
-        "danger_hover": "#e74c3c",
-        "text": "#2c3e50",
-        "muted": "#7f8c8d",
-        "accent": "#27ae60",
-        "accent_bg": "#e8f5e8",
-    }
-
-    CANVAS_W, CANVAS_H = 420, 320
-
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: ctk.CTk):
         self.root = root
-        self.root.title("CUB Bird Species Classifier")
-        self.root.geometry("1200x780")
-        self.root.configure(bg=self.PALETTE["bg"])
+        self.root.title("Bird Species Classifier")
+        self.root.geometry("1260x820")
+        self.root.minsize(1100, 720)
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model: Optional[torch.nn.Module] = None
         self.classes: list[str] = []
         self.transform = build_inference_transform()
         self.current_image: Optional[Image.Image] = None
-        self._photo: Optional[ImageTk.PhotoImage] = None
+        self._photo: Optional[ctk.CTkImage] = None
 
-        # Audio state: which button (tk.Button) is currently playing, if any.
-        self._playing_btn: Optional[tk.Button] = None
+        self._playing_btn: Optional[ctk.CTkButton] = None
         self._playing_species: Optional[str] = None
 
-        self._setup_styles()
         self._build_ui()
 
-    # ------------------------------------------------------------------ ui
-    def _setup_styles(self) -> None:
-        style = ttk.Style()
-        style.theme_use("clam")
-        p = self.PALETTE
-        style.configure("Title.TLabel", font=("Segoe UI", 24, "bold"), background=p["bg"], foreground=p["text"])
-        style.configure("Subtitle.TLabel", font=("Segoe UI", 12), background=p["bg"], foreground=p["muted"])
-        style.configure("Primary.TButton", font=("Segoe UI", 11, "bold"), relief="flat", borderwidth=0, padding=8)
-        style.map("Primary.TButton",
-                  background=[("active", p["primary_hover"]), ("!active", p["primary"])],
-                  foreground=[("!active", "white"), ("active", "white")])
-        style.configure("Danger.TButton", font=("Segoe UI", 11, "bold"), relief="flat", borderwidth=0, padding=8)
-        style.map("Danger.TButton",
-                  background=[("active", p["danger_hover"]), ("!active", p["danger"])],
-                  foreground=[("!active", "white"), ("active", "white")])
-
+    # ====================================================================== UI
     def _build_ui(self) -> None:
-        p = self.PALETTE
-        main = tk.Frame(self.root, bg=p["bg"], padx=20, pady=20)
-        main.pack(fill="both", expand=True)
+        self.root.grid_rowconfigure(1, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
 
-        # Header
-        header = tk.Frame(main, bg=p["bg"])
-        header.pack(fill="x", pady=(0, 20))
-        ttk.Label(header, text="Bird Species Classifier", style="Title.TLabel").pack()
-        ttk.Label(header, text=f"Inference on {self.device.type.upper()} | drop an image and classify",
-                  style="Subtitle.TLabel").pack(pady=(4, 0))
+        self._build_header()
 
-        content = tk.Frame(main, bg=p["bg"])
-        content.pack(fill="both", expand=True)
+        body = ctk.CTkFrame(self.root, fg_color="transparent")
+        body.grid(row=1, column=0, sticky="nsew", padx=24, pady=(0, 12))
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=3, uniform="cols")
+        body.grid_columnconfigure(1, weight=2, uniform="cols")
 
-        self._build_left_panel(content)
-        self._build_right_panel(content)
+        self._build_left_panel(body)
+        self._build_right_panel(body)
+        self._build_statusbar()
 
-        # Status bar
-        self.status = tk.Label(
-            main, text="Load a model checkpoint to begin.",
-            font=("Segoe UI", 10), bg=p["bg"], fg=p["muted"], anchor="w",
+    def _build_header(self) -> None:
+        header = ctk.CTkFrame(self.root, fg_color="transparent", height=84)
+        header.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 12))
+        header.grid_columnconfigure(0, weight=1)
+
+        text = ctk.CTkFrame(header, fg_color="transparent")
+        text.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            text, text="Bird Species Classifier",
+            font=ctk.CTkFont(size=28, weight="bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            text,
+            text=f"Inference on {self.device.type.upper()} · 200 CUB species · audio via xeno-canto",
+            font=ctk.CTkFont(size=13),
+            text_color=SUBTLE_TEXT,
+        ).pack(anchor="w", pady=(4, 0))
+
+        # Theme toggle pinned right
+        self.theme_btn = ctk.CTkSegmentedButton(
+            header,
+            values=["Light", "Dark"],
+            command=self._on_theme_change,
+            font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self.status.pack(fill="x", pady=(12, 0))
+        self.theme_btn.set("Dark")
+        self.theme_btn.grid(row=0, column=1, sticky="e")
 
-        self.progress = ttk.Progressbar(main, mode="indeterminate", length=300)
+    def _build_left_panel(self, parent: ctk.CTkFrame) -> None:
+        left = ctk.CTkFrame(parent, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(2, weight=1)
 
-    def _build_left_panel(self, parent: tk.Frame) -> None:
-        p = self.PALETTE
-        left = tk.Frame(parent, bg=p["card"], relief="flat", bd=1)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        # ---- Model card row -----------------------------------------------
+        model_card = ctk.CTkFrame(left, fg_color="transparent")
+        model_card.grid(row=0, column=0, sticky="ew", padx=22, pady=(18, 12))
+        model_card.grid_columnconfigure(0, weight=1)
 
-        # Model card
-        model_box = tk.Frame(left, bg=p["card"], padx=20, pady=15)
-        model_box.pack(fill="x")
-        tk.Label(model_box, text="Model", font=("Segoe UI", 12, "bold"),
-                 bg=p["card"], fg=p["text"]).pack(anchor="w")
-        self.model_status = tk.Label(
-            model_box, text="No model loaded", font=("Segoe UI", 11),
-            bg=p["card"], fg=p["danger"],
+        row = ctk.CTkFrame(model_card, fg_color="transparent")
+        row.grid(row=0, column=0, sticky="ew")
+        row.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            row, text="MODEL", font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=SUBTLE_TEXT,
+        ).grid(row=0, column=0, sticky="w")
+        self.model_status = ctk.CTkLabel(
+            row, text="No checkpoint loaded",
+            font=ctk.CTkFont(size=14),
+            text_color=DANGER,
         )
-        self.model_status.pack(anchor="w", pady=(4, 8))
-        ttk.Button(model_box, text="Load checkpoint…", style="Danger.TButton",
-                   command=self.load_model).pack(anchor="w")
+        self.model_status.grid(row=1, column=0, sticky="w", pady=(2, 0))
 
-        ttk.Separator(left, orient="horizontal").pack(fill="x", pady=10)
+        self.load_btn = ctk.CTkButton(
+            model_card, text="Load checkpoint",
+            command=self.load_model,
+            corner_radius=10, height=36,
+            fg_color=DANGER, hover_color=DANGER_HOVER,
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        self.load_btn.grid(row=1, column=0, sticky="w", pady=(12, 0))
 
-        # Image card
-        img_box = tk.Frame(left, bg=p["card"], padx=20, pady=15)
-        img_box.pack(fill="both", expand=True)
-        tk.Label(img_box, text="Image", font=("Segoe UI", 12, "bold"),
-                 bg=p["card"], fg=p["text"]).pack(anchor="w")
-
-        self.canvas = tk.Canvas(img_box, width=self.CANVAS_W, height=self.CANVAS_H,
-                                bg="#ecf0f1", relief="sunken", bd=1, highlightthickness=0)
-        self.canvas.pack(pady=10)
-        self.canvas.create_text(
-            self.CANVAS_W // 2, self.CANVAS_H // 2,
-            text="No image loaded\nClick 'Upload image' below",
-            font=("Segoe UI", 13), fill=p["muted"], justify="center",
+        # ---- Divider -------------------------------------------------------
+        ctk.CTkFrame(left, height=1, fg_color=CARD_BORDER).grid(
+            row=1, column=0, sticky="ew", padx=22, pady=8,
         )
 
-        btns = tk.Frame(img_box, bg=p["card"])
-        btns.pack(pady=6)
-        ttk.Button(btns, text="Upload image", style="Primary.TButton",
-                   command=self.upload_image).pack(side="left", padx=(0, 8))
-        self.predict_btn = ttk.Button(btns, text="Classify", style="Primary.TButton",
-                                      command=self.predict_image, state="disabled")
-        self.predict_btn.pack(side="left")
+        # ---- Image area ---------------------------------------------------
+        image_block = ctk.CTkFrame(left, fg_color="transparent")
+        image_block.grid(row=2, column=0, sticky="nsew", padx=22, pady=(8, 18))
+        image_block.grid_columnconfigure(0, weight=1)
+        image_block.grid_rowconfigure(1, weight=1)
 
-    def _build_right_panel(self, parent: tk.Frame) -> None:
-        p = self.PALETTE
-        right = tk.Frame(parent, bg=p["card"], relief="flat", bd=1, width=360)
-        right.pack(side="right", fill="both", padx=(12, 0))
-        right.pack_propagate(False)
+        ctk.CTkLabel(
+            image_block, text="IMAGE", font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=SUBTLE_TEXT,
+        ).grid(row=0, column=0, sticky="w")
 
-        header = tk.Frame(right, bg=p["card"], padx=20, pady=15)
-        header.pack(fill="x")
-        tk.Label(header, text="Results", font=("Segoe UI", 12, "bold"),
-                 bg=p["card"], fg=p["text"]).pack(anchor="w")
-        ttk.Separator(right, orient="horizontal").pack(fill="x")
+        self.image_holder = ctk.CTkFrame(
+            image_block, width=CANVAS_W, height=CANVAS_H,
+            corner_radius=12, fg_color=BAR_BG,
+        )
+        self.image_holder.grid(row=1, column=0, sticky="nsew", pady=(10, 14))
+        self.image_holder.grid_propagate(False)
+        self.image_holder.grid_columnconfigure(0, weight=1)
+        self.image_holder.grid_rowconfigure(0, weight=1)
+        self.image_label = ctk.CTkLabel(
+            self.image_holder,
+            text="No image loaded\n\nClick 'Upload image' to begin",
+            font=ctk.CTkFont(size=13),
+            text_color=SUBTLE_TEXT,
+        )
+        self.image_label.grid(row=0, column=0)
 
-        self.results = tk.Frame(right, bg=p["card"], padx=20, pady=15)
-        self.results.pack(fill="both", expand=True)
+        buttons = ctk.CTkFrame(image_block, fg_color="transparent")
+        buttons.grid(row=2, column=0, sticky="ew")
+        buttons.grid_columnconfigure(0, weight=1, uniform="b")
+        buttons.grid_columnconfigure(1, weight=1, uniform="b")
+
+        self.upload_btn = ctk.CTkButton(
+            buttons, text="Upload image",
+            command=self.upload_image,
+            corner_radius=10, height=40,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        self.upload_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        self.predict_btn = ctk.CTkButton(
+            buttons, text="Classify",
+            command=self.predict_image,
+            corner_radius=10, height=40,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            state="disabled",
+        )
+        self.predict_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+    def _build_right_panel(self, parent: ctk.CTkFrame) -> None:
+        right = ctk.CTkFrame(parent, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(2, weight=1)
+
+        header = ctk.CTkFrame(right, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(18, 8))
+        ctk.CTkLabel(
+            header, text="RESULTS", font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=SUBTLE_TEXT,
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            header, text="Top-5 species ranked by confidence",
+            font=ctk.CTkFont(size=13),
+        ).pack(anchor="w", pady=(2, 0))
+
+        ctk.CTkFrame(right, height=1, fg_color=CARD_BORDER).grid(
+            row=1, column=0, sticky="ew", padx=22, pady=4,
+        )
+
+        self.results = ctk.CTkScrollableFrame(right, fg_color="transparent")
+        self.results.grid(row=2, column=0, sticky="nsew", padx=14, pady=(8, 18))
+        self.results.grid_columnconfigure(0, weight=1)
         self._render_placeholder()
 
+    def _build_statusbar(self) -> None:
+        self.statusbar = ctk.CTkFrame(self.root, fg_color="transparent", height=36)
+        self.statusbar.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 14))
+        self.statusbar.grid_columnconfigure(0, weight=1)
+
+        self.status = ctk.CTkLabel(
+            self.statusbar, text="Ready — load a checkpoint to begin.",
+            anchor="w", font=ctk.CTkFont(size=12), text_color=SUBTLE_TEXT,
+        )
+        self.status.grid(row=0, column=0, sticky="ew")
+
+        self.progress = ctk.CTkProgressBar(
+            self.statusbar, mode="indeterminate", width=180, height=4,
+        )
+
+    # ====================================================================== Theme
+    def _on_theme_change(self, value: str) -> None:
+        ctk.set_appearance_mode(value.lower())
+
+    # ====================================================================== Placeholders
     def _render_placeholder(self) -> None:
         for w in self.results.winfo_children():
             w.destroy()
-        tk.Label(
+        ctk.CTkLabel(
             self.results,
-            text="Top-5 predictions\nwill appear here\nafter classification",
-            font=("Segoe UI", 12), bg=self.PALETTE["card"], fg=self.PALETTE["muted"],
+            text="\n\nTop-5 predictions will\nappear here after classification",
+            font=ctk.CTkFont(size=13),
+            text_color=SUBTLE_TEXT,
             justify="center",
-        ).pack(expand=True)
+        ).grid(row=0, column=0, pady=80)
 
-    # ------------------------------------------------------------------ actions
+    # ====================================================================== Actions
     def load_model(self) -> None:
         path = filedialog.askopenfilename(
             title="Select checkpoint",
@@ -184,7 +264,7 @@ class BirdClassifierGUI:
         if not path:
             return
         try:
-            self.status.config(text="Loading model…")
+            self.status.configure(text="Loading model…")
             self.root.update_idletasks()
             model, classes, _ = load_checkpoint(path, device=self.device)
             self.model = model
@@ -192,17 +272,19 @@ class BirdClassifierGUI:
             if not classes:
                 messagebox.showwarning(
                     "Legacy checkpoint",
-                    "Checkpoint has no embedded class names — labels will show as class_<idx>.\n"
-                    "Retrain with the new model.py to get readable names.",
+                    "Checkpoint has no embedded class names — labels will show as class_<idx>.",
                 )
-            self.model_status.config(text=f"Loaded ({model.backbone_name}, {len(self.classes)} classes)",
-                                     fg=self.PALETTE["accent"])
-            self.status.config(text=f"Model loaded: {os.path.basename(path)}")
+            self.model_status.configure(
+                text=f"Loaded · {model.backbone_name} · {len(self.classes)} classes",
+                text_color=SUCCESS,
+            )
+            self.load_btn.configure(text="Change checkpoint")
+            self.status.configure(text=f"Model loaded: {os.path.basename(path)}")
             if self.current_image is not None:
-                self.predict_btn.config(state="normal")
+                self.predict_btn.configure(state="normal")
         except Exception as e:
             messagebox.showerror("Error", f"Failed to load model:\n{e}")
-            self.status.config(text="Error loading model.")
+            self.status.configure(text="Error loading model.")
 
     def upload_image(self) -> None:
         path = filedialog.askopenfilename(
@@ -215,30 +297,27 @@ class BirdClassifierGUI:
             img = Image.open(path).convert("RGB")
             self.current_image = img
             self._display_image(img)
-            self.status.config(text=f"Image loaded: {os.path.basename(path)}")
+            self.status.configure(text=f"Image loaded: {os.path.basename(path)}")
             if self.model is not None:
-                self.predict_btn.config(state="normal")
+                self.predict_btn.configure(state="normal")
             self._render_placeholder()
         except Exception as e:
             messagebox.showerror("Error", f"Failed to load image:\n{e}")
 
     def _display_image(self, image: Image.Image) -> None:
-        scale = min(self.CANVAS_W / image.width, self.CANVAS_H / image.height)
-        w, h = int(image.width * scale), int(image.height * scale)
+        target_w, target_h = CANVAS_W - 12, CANVAS_H - 12
+        scale = min(target_w / image.width, target_h / image.height)
+        w, h = max(1, int(image.width * scale)), max(1, int(image.height * scale))
         resized = image.resize((w, h), Image.Resampling.LANCZOS)
-        self._photo = ImageTk.PhotoImage(resized)
-        self.canvas.delete("all")
-        self.canvas.create_image(
-            (self.CANVAS_W - w) // 2, (self.CANVAS_H - h) // 2,
-            anchor="nw", image=self._photo,
-        )
+        self._photo = ctk.CTkImage(light_image=resized, dark_image=resized, size=(w, h))
+        self.image_label.configure(image=self._photo, text="")
 
     def predict_image(self) -> None:
         if self.model is None or self.current_image is None:
             messagebox.showwarning("Warning", "Load a model and an image first.")
             return
         self._toggle_progress(True)
-        self.predict_btn.config(state="disabled")
+        self.predict_btn.configure(state="disabled")
         Thread(target=self._predict_worker, daemon=True).start()
 
     def _predict_worker(self) -> None:
@@ -255,86 +334,134 @@ class BirdClassifierGUI:
         except Exception as e:
             self.root.after(0, self._handle_error, str(e))
 
+    # ====================================================================== Results
     def _render_results(self, top_i, top_p) -> None:
-        p = self.PALETTE
         self._toggle_progress(False)
-        self.predict_btn.config(state="normal")
+        self.predict_btn.configure(state="normal")
         self._reset_audio_state()
         for w in self.results.winfo_children():
             w.destroy()
 
-        # Top-1 card
         top_name = pretty_class(self.classes[top_i[0]])
-        card = tk.Frame(self.results, bg=p["accent_bg"], relief="flat", bd=0, padx=14, pady=12)
-        card.pack(fill="x", pady=(0, 12))
-        tk.Label(card, text="Top prediction", font=("Segoe UI", 10), bg=p["accent_bg"], fg=p["muted"]).pack(anchor="w")
-        tk.Label(card, text=top_name, font=("Segoe UI", 15, "bold"),
-                 bg=p["accent_bg"], fg=p["accent"]).pack(anchor="w", pady=(2, 4))
-        tk.Label(card, text=f"{top_p[0]*100:.1f}% confidence", font=("Segoe UI", 11),
-                 bg=p["accent_bg"], fg=p["accent"]).pack(anchor="w")
-        self._make_play_button(card, top_name, bg=p["accent_bg"]).pack(anchor="w", pady=(8, 0))
+        self._render_top_card(top_name, float(top_p[0]))
 
-        # Other predictions
-        tk.Label(self.results, text="Other possibilities", font=("Segoe UI", 10, "bold"),
-                 bg=p["card"], fg=p["text"]).pack(anchor="w", pady=(8, 6))
-        for idx, prob in list(zip(top_i, top_p))[1:]:
-            self._render_row(pretty_class(self.classes[idx]), float(prob))
+        ctk.CTkLabel(
+            self.results, text="OTHER POSSIBILITIES",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=SUBTLE_TEXT,
+            anchor="w",
+        ).grid(row=1, column=0, sticky="ew", padx=8, pady=(20, 8))
 
-        self.status.config(text=f"Classified as {top_name} ({top_p[0]*100:.1f}%)")
+        for i, (idx, prob) in enumerate(list(zip(top_i, top_p))[1:], start=2):
+            self._render_row(i, pretty_class(self.classes[idx]), float(prob))
 
-    def _render_row(self, name: str, prob: float) -> None:
-        p = self.PALETTE
-        row = tk.Frame(self.results, bg=p["card"])
-        row.pack(fill="x", pady=3)
-        tk.Label(row, text=name, font=("Segoe UI", 10), bg=p["card"], fg=p["text"]).pack(side="left")
-        self._make_play_button(row, name, bg=p["card"]).pack(side="right", padx=(8, 0))
-        tk.Label(row, text=f"{prob*100:.1f}%", font=("Segoe UI", 10),
-                 bg=p["card"], fg=p["muted"]).pack(side="right")
-        bar_bg = tk.Frame(self.results, bg="#ecf0f1", height=4)
-        bar_bg.pack(fill="x")
-        tk.Frame(bar_bg, bg=p["primary"], height=4, width=int(max(prob, 0.0) * 320)).pack(side="left")
+        self.status.configure(text=f"Classified as {top_name} ({top_p[0]*100:.1f}%)")
 
-    # ------------------------------------------------------------------ audio
-    def _make_play_button(self, parent: tk.Widget, species: str, bg: str) -> tk.Button:
-        btn = tk.Button(
-            parent, text="▶ Play call", font=("Segoe UI", 9),
-            bg=bg, fg=self.PALETTE["primary"], activeforeground=self.PALETTE["primary_hover"],
-            relief="flat", bd=0, cursor="hand2", padx=4, pady=2,
+    def _render_top_card(self, name: str, prob: float) -> None:
+        card = ctk.CTkFrame(self.results, corner_radius=14, fg_color=SUCCESS_BG)
+        card.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 0))
+        card.grid_columnconfigure(0, weight=1)
+
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.grid(row=0, column=0, sticky="ew", padx=18, pady=16)
+        inner.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            inner, text="TOP PREDICTION", font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=SUCCESS, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+
+        ctk.CTkLabel(
+            inner, text=name, font=ctk.CTkFont(size=22, weight="bold"),
+            text_color=SUCCESS, anchor="w", justify="left",
+        ).grid(row=1, column=0, sticky="w", pady=(2, 2))
+
+        ctk.CTkLabel(
+            inner, text=f"{prob*100:.1f}% confidence",
+            font=ctk.CTkFont(size=13), text_color=SUCCESS, anchor="w",
+        ).grid(row=2, column=0, sticky="w")
+
+        btn = ctk.CTkButton(
+            inner, text="▶  Play call",
+            command=lambda: None,  # set below so we can reference `btn`
+            corner_radius=10, height=34, width=140,
+            fg_color=SUCCESS, hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=12, weight="bold"),
         )
-        btn.config(command=lambda: self._on_play_clicked(btn, species))
-        return btn
+        btn.configure(command=lambda: self._on_play_clicked(btn, name))
+        btn.grid(row=3, column=0, sticky="w", pady=(14, 0))
 
-    def _on_play_clicked(self, btn: tk.Button, species: str) -> None:
+    def _render_row(self, row_idx: int, name: str, prob: float) -> None:
+        frame = ctk.CTkFrame(self.results, fg_color="transparent")
+        frame.grid(row=row_idx, column=0, sticky="ew", padx=8, pady=(0, 12))
+        frame.grid_columnconfigure(0, weight=1)
+
+        top = ctk.CTkFrame(frame, fg_color="transparent")
+        top.grid(row=0, column=0, sticky="ew")
+        top.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            top, text=name, font=ctk.CTkFont(size=13), anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            top, text=f"{prob*100:.1f}%", font=ctk.CTkFont(size=12),
+            text_color=SUBTLE_TEXT,
+        ).grid(row=0, column=1, sticky="e", padx=(8, 8))
+
+        btn = ctk.CTkButton(
+            top, text="▶  Play", width=70, height=26,
+            corner_radius=8,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=lambda: None,
+        )
+        btn.configure(command=lambda: self._on_play_clicked(btn, name))
+        btn.grid(row=0, column=2, sticky="e")
+
+        # confidence bar
+        bar_bg = ctk.CTkFrame(frame, height=6, corner_radius=3, fg_color=BAR_BG)
+        bar_bg.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        bar_bg.grid_propagate(False)
+        fill_width_pct = max(min(prob, 1.0), 0.02)
+        fill = ctk.CTkFrame(
+            bar_bg, height=6, corner_radius=3, fg_color=ACCENT,
+        )
+        fill.place(relx=0, rely=0, relwidth=fill_width_pct, relheight=1.0)
+
+    # ====================================================================== Audio
+    def _on_play_clicked(self, btn: ctk.CTkButton, species: str) -> None:
         if btn is self._playing_btn:
             self._stop_playback()
             return
         if self._playing_btn is not None:
             self._stop_playback()
-        btn.config(text="… loading", state="disabled")
-        self.status.config(text=f"Fetching call for {species}…")
-        Thread(target=self._fetch_audio_worker, args=(btn, species), daemon=True).start()
+        prev_text = btn.cget("text")
+        btn.configure(text="…", state="disabled")
+        self.status.configure(text=f"Fetching call for {species}…")
+        Thread(target=self._fetch_audio_worker, args=(btn, species, prev_text), daemon=True).start()
 
-    def _fetch_audio_worker(self, btn: tk.Button, species: str) -> None:
+    def _fetch_audio_worker(self, btn: ctk.CTkButton, species: str, idle_text: str) -> None:
         try:
             result = audio.fetch_and_cache_best(species)
             if result is None:
-                self.root.after(0, self._on_audio_missing, btn, species)
+                self.root.after(0, self._on_audio_missing, btn, species, idle_text)
                 return
             path, rec = result
-            self.root.after(0, self._start_playback, btn, species, path, rec)
+            self.root.after(0, self._start_playback, btn, species, idle_text, path, rec)
         except Exception as e:
-            self.root.after(0, self._on_audio_error, btn, species, str(e))
+            self.root.after(0, self._on_audio_error, btn, species, idle_text, str(e))
 
-    def _start_playback(self, btn: tk.Button, species: str, path, rec: audio.Recording) -> None:
+    def _start_playback(self, btn: ctk.CTkButton, species: str, idle_text: str, path, rec: audio.Recording) -> None:
         try:
             audio.Player.play(path)
         except Exception as e:
-            self._on_audio_error(btn, species, str(e))
+            self._on_audio_error(btn, species, idle_text, str(e))
             return
-        btn.config(text="■ Stop", state="normal", fg=self.PALETTE["danger"])
+        btn.configure(text="■  Stop", state="normal", fg_color=DANGER, hover_color=DANGER_HOVER)
         self._playing_btn = btn
+        self._playing_btn_idle_text = idle_text
         self._playing_species = species
-        self.status.config(text=f"Playing {species} (xeno-canto #{rec.id}, quality {rec.quality})")
+        self.status.configure(text=f"Playing {species} · xeno-canto #{rec.id} · quality {rec.quality}")
         self._schedule_playback_poll()
 
     def _schedule_playback_poll(self) -> None:
@@ -342,54 +469,61 @@ class BirdClassifierGUI:
             return
         if not audio.Player.is_playing():
             self._reset_audio_state()
-            self.status.config(text="Playback finished.")
+            self.status.configure(text="Playback finished.")
             return
         self.root.after(500, self._schedule_playback_poll)
 
     def _stop_playback(self) -> None:
         audio.Player.stop()
         self._reset_audio_state()
-        self.status.config(text="Playback stopped.")
+        self.status.configure(text="Playback stopped.")
 
     def _reset_audio_state(self) -> None:
         if self._playing_btn is not None and self._playing_btn.winfo_exists():
-            self._playing_btn.config(text="▶ Play call", state="normal", fg=self.PALETTE["primary"])
+            self._playing_btn.configure(
+                text=getattr(self, "_playing_btn_idle_text", "▶  Play"),
+                state="normal",
+                fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            )
         self._playing_btn = None
         self._playing_species = None
 
-    def _on_audio_missing(self, btn: tk.Button, species: str) -> None:
+    def _on_audio_missing(self, btn: ctk.CTkButton, species: str, idle_text: str) -> None:
         if btn.winfo_exists():
-            btn.config(text="▶ Play call", state="normal")
-        self.status.config(text=f"No xeno-canto recording found for {species}.")
+            btn.configure(text=idle_text, state="normal")
+        self.status.configure(text=f"No recording found for {species}.")
         messagebox.showinfo("No audio", f"No recordings found on xeno-canto for {species}.")
 
-    def _on_audio_error(self, btn: tk.Button, species: str, msg: str) -> None:
+    def _on_audio_error(self, btn: ctk.CTkButton, species: str, idle_text: str, msg: str) -> None:
         if btn.winfo_exists():
-            btn.config(text="▶ Play call", state="normal")
+            btn.configure(text=idle_text, state="normal", fg_color=ACCENT, hover_color=ACCENT_HOVER)
         self._playing_btn = None
         self._playing_species = None
-        self.status.config(text=f"Audio error for {species}.")
-        messagebox.showerror("Audio error", f"Could not play call for {species}:\n{msg}")
+        self.status.configure(text=f"Audio error for {species}.")
+        messagebox.showerror("Audio error", f"Could not play call for {species}:\n\n{msg}")
+
+    # ====================================================================== Progress
+    def _toggle_progress(self, show: bool) -> None:
+        if show:
+            self.progress.grid(row=0, column=1, sticky="e", padx=(12, 0))
+            self.progress.start()
+            self.status.configure(text="Classifying image…")
+        else:
+            self.progress.stop()
+            self.progress.grid_forget()
 
     def _handle_error(self, msg: str) -> None:
         self._toggle_progress(False)
-        self.predict_btn.config(state="normal")
+        self.predict_btn.configure(state="normal")
         messagebox.showerror("Prediction error", msg)
-        self.status.config(text="Error during classification.")
-
-    def _toggle_progress(self, show: bool) -> None:
-        if show:
-            self.progress.pack(fill="x", pady=(6, 0))
-            self.progress.start(10)
-            self.status.config(text="Classifying image…")
-        else:
-            self.progress.stop()
-            self.progress.pack_forget()
+        self.status.configure(text="Error during classification.")
 
 
 def main() -> None:
-    root = tk.Tk()
-    BirdClassifierGUI(root)
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("blue")
+    root = ctk.CTk()
+    app = BirdClassifierGUI(root)
     root.update_idletasks()
     x = (root.winfo_screenwidth() // 2) - (root.winfo_width() // 2)
     y = (root.winfo_screenheight() // 2) - (root.winfo_height() // 2)

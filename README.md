@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main.png" alt="Main window" width="80%">
+  <img src="docs/screenshots/classified_dark.png" alt="Main window" width="85%">
 </p>
 
 ---
@@ -37,7 +37,7 @@ correct bird is almost always one button away (top-5 accuracy is 96.25%).
 - Top-5 ranking with per-class confidence bars
 - One-click audio playback of any predicted species via xeno-canto
 - Disk cache for recordings (no re-download on repeat plays)
-- Single self-contained Tkinter GUI, no web server required
+- Modern desktop GUI (CustomTkinter) with **dark / light theme toggle**
 - GPU inference when CUDA is available, CPU fallback otherwise
 - Checkpoint format embeds class names and architecture metadata, so the GUI
   auto-rebuilds the right model for any supported backbone
@@ -47,19 +47,27 @@ correct bird is almost always one button away (top-5 accuracy is 96.25%).
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/main.png" width="100%"><br>
+      <img src="docs/screenshots/main_dark.png" width="100%"><br>
       <sub><b>1. Startup</b> — load a checkpoint, then an image.</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/classified.png" width="100%"><br>
+      <img src="docs/screenshots/classified_dark.png" width="100%"><br>
       <sub><b>2. Classified</b> — top-1 highlighted, top-2..5 listed.</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/playing.png" width="100%"><br>
+      <img src="docs/screenshots/playing_dark.png" width="100%"><br>
       <sub><b>3. Playing audio</b> — call fetched from xeno-canto.</sub>
     </td>
   </tr>
 </table>
+
+The interface ships with a built-in theme toggle (top-right): both **dark**
+and **light** themes are first-class.
+
+<p align="center">
+  <img src="docs/screenshots/classified_light.png" alt="Light theme" width="85%"><br>
+  <sub>Same view in light theme — flip the segmented control to switch.</sub>
+</p>
 
 ## How it works
 
@@ -283,7 +291,7 @@ Bird-sound-image-detector/
 
 - **PyTorch** + **torchvision** for the model and transforms
 - **Pillow** for image loading and resizing
-- **Tkinter** for the desktop GUI (ships with Python — no extra deps)
+- **CustomTkinter** for the modern desktop GUI (rounded widgets, theming)
 - **pygame** for audio playback
 - **xeno-canto API** for fetching bird recordings on demand
 
@@ -304,9 +312,8 @@ To populate the images referenced above, run the GUI and capture three PNGs:
 
 | File | What to capture |
 |---|---|
-| `docs/screenshots/main.png` | Fresh launch — before loading anything. |
-| `docs/screenshots/classified.png` | After loading the model + an image and clicking **Classify**, so all 5 predictions are visible. |
-| `docs/screenshots/playing.png` | The same view but with a `■ Stop` button visible (i.e. while a call is playing). |
+| `docs/screenshots/{main,classified,playing}_dark.png` | Three states (startup / classified / playing) captured in dark theme. |
+| `docs/screenshots/{main,classified,playing}_light.png` | Same three states captured in light theme. |
 
 Drop all four files into [`docs/screenshots/`](docs/screenshots/) and the
 README renders correctly with no other changes.
