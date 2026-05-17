@@ -1,0 +1,81 @@
+# --- Python --------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# --- Testing & coverage --------------------------------------------------
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+
+# --- Notebooks -----------------------------------------------------------
+.ipynb_checkpoints/
+
+# --- Project artifacts ---------------------------------------------------
+# Trained model checkpoints — too large for git, distribute via Releases / LFS.
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# Training outputs (mirrors Kaggle layout if you ever run locally)
+results/
+runs/
+wandb/
+mlruns/
+lightning_logs/
+outputs/
+
+# Audio cache (the GUI writes to ~/.cache/, but cover local copies too)
+audio_cache/
+cached_audio/
+*.mp3
+
+# Local datasets — never check these into the repo
+data/
+datasets/
+CUB_200_2011/
+
+# --- IDE / editor --------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- OS junk -------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Secrets / env -------------------------------------------------------
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# --- Keep the screenshot folder structure --------------------------------
+!docs/screenshots/.gitkeep
