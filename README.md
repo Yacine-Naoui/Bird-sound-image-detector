@@ -211,15 +211,21 @@ dialog telling you to set it.
 
 1. Create a free account at <https://xeno-canto.org/account>.
 2. On the same page, copy your API key.
-3. Export it before launching the GUI:
+3. Copy the example env file and paste in your key:
 
    ```bash
-   export XENO_CANTO_API_KEY=<your key>
-   python interface.py
+   cp .env.example .env
+   # then edit .env and replace `your-key-here` with the key
    ```
 
-   To persist it across sessions, add the `export` line to your shell rc
-   file (`~/.bashrc`, `~/.zshrc`, etc.).
+   `.env` is gitignored — your key never gets committed.
+
+Alternatively, you can export the variable in your shell instead of using
+`.env` (the loader checks `os.environ` first):
+
+```bash
+export XENO_CANTO_API_KEY=<your key>
+```
 
 ## Usage
 

@@ -33,8 +33,40 @@ USER_AGENT = "birdclassifier/1.0 (+https://github.com/Yacine-Naoui/Bird-sound-im
 QUALITY_ORDER = {"A": 0, "B": 1, "C": 2, "D": 3, "E": 4}
 
 
+def _load_dotenv() -> None:
+    """Tiny no-dep .env loader. Sets keys not already in os.environ.
+
+    Looks in (1) the current working directory and (2) the repo root
+    (parent of this package). First file found wins. Lines starting with
+    `#` are comments; values may be wrapped in single or double quotes.
+    """
+    candidates = [
+        Path.cwd() / ".env",
+        Path(__file__).resolve().parent.parent / ".env",
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            for raw in path.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+        except OSError as e:
+            log.warning("Could not read %s: %s", path, e)
+        break  # only first found
+
+
+_load_dotenv()
+
+
 class MissingAPIKeyError(RuntimeError):
-    """Raised when XENO_CANTO_API_KEY is not set."""
+    """Raised when XENO_CANTO_API_KEY is not set (and not in .env)."""
 
 
 def _get_api_key() -> str:
@@ -44,7 +76,9 @@ def _get_api_key() -> str:
             f"xeno-canto v3 requires an API key.\n"
             f"  1. Create a free account: https://xeno-canto.org/account\n"
             f"  2. Copy your API key from that page\n"
-            f"  3. export {API_KEY_ENV}=<your key>  (then restart the app)"
+            f"  3. Add it to a .env file at the repo root:\n"
+            f"        {API_KEY_ENV}=<your key>\n"
+            f"     (or export it in your shell, then restart the app)"
         )
     return key
 
